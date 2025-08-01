@@ -1,0 +1,110 @@
+Title:
+🌐 TheKeloConnect – Modern Community Web App (HTML, CSS, JS + Firebase)
+🧩 Features to Include:
+
+    User Authentication:
+
+        Sign Up (Email + Password)
+
+        Log In / Log Out
+
+        Realtime user session status
+
+        Password reset option (optional)
+
+    User Profile:
+
+        Profile creation with username, bio, and profile photo
+
+        Edit and update profile info
+
+    Community Posts:
+
+        Users can create text/image-based posts
+
+        Posts stored in Firebase Realtime Database
+
+        Display feed of posts (latest first)
+
+        Like/Unlike system per post (optional)
+
+        Comment on posts (optional)
+
+    User Directory:
+
+        View list of registered users
+
+        Visit user profiles
+
+    Responsive UI:
+
+        Mobile-first design
+
+        Clean layout using modern CSS
+
+    Single File Requirement:
+
+        All HTML, CSS, and JavaScript written in one .html file
+
+        Firebase initialized using provided config
+
+🔐 Firebase Configuration:
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCj3N0DrdaoO7m08KRdhny3Z14S2yxj7Pw",
+  authDomain: "thekeloconnect.firebaseapp.com",
+  projectId: "thekeloconnect",
+  storageBucket: "thekeloconnect.firebasestorage.app",
+  messagingSenderId: "706236429659",
+  appId: "1:706236429659:web:ad3bd9aa3b5005e560d67e"
+};
+
+📦 Firebase Modules Needed:
+
+Make sure to include the following Firebase SDKs via CDN:
+
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database.js"></script>
+
+🧠 Expected Functional Flow:
+
+    On page load, check for user session.
+
+    If not logged in, show login/signup screen.
+
+    After login, show homepage with:
+
+        Post feed
+
+        New post form
+
+        Logout button
+
+        Profile settings
+
+    Store each post with:
+
+    {
+      "username": "user123",
+      "userId": "abc123",
+      "timestamp": "ISODate",
+      "content": "Hello world!",
+      "image": "optional image URL"
+    }
+
+    Users can only edit/delete their own posts.
+
+✅ Deliverable:
+
+A single .html file that:
+
+    Authenticates users via Firebase
+
+    Stores and displays posts from Firebase Realtime Database
+
+    Uses vanilla HTML, CSS, and JS
+
+    Includes all logic (sign up, log in, create post, list posts, log out)
+
+    Responsive and lightweight

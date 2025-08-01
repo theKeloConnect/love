@@ -1,0 +1,1795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TheKeloConnect - Community Web App</title>
+    <meta name="description" content="Connect with your community through TheKeloConnect - a modern social platform for sharing posts and building connections.">
+    
+    <!-- Open Graph tags for social sharing -->
+    <meta property="og:title" content="TheKeloConnect - Community Web App">
+    <meta property="og:description" content="Connect with your community through TheKeloConnect - a modern social platform for sharing posts and building connections.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://thekeloconnect.github.io/love">
+    
+    <!-- Base URL for GitHub Pages -->
+    <base href="https://thekeloconnect.github.io/love/">
+    
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+        import { getDatabase, ref, set, get, push, onValue, off } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+
+        // Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyCj3N0DrdaoO7m08KRdhny3Z14S2yxj7Pw",
+            authDomain: "thekeloconnect.firebaseapp.com",
+            databaseURL: "https://thekeloconnect-default-rtdb.firebaseio.com",
+            projectId: "thekeloconnect",
+            storageBucket: "thekeloconnect.firebasestorage.app",
+            messagingSenderId: "706236429659",
+            appId: "1:706236429659:web:ad3bd9aa3b5005e560d67e"
+        };
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const database = getDatabase(app);
+
+        // Global variables
+        let currentUser = null;
+        let posts = [];
+        let users = [];
+        let currentRoute = 'home';
+
+        // Initialize app
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeApp();
+            initializeRouting();
+        });
+
+        // Routing system
+        function initializeRouting() {
+            // Handle hash changes
+            window.addEventListener('hashchange', handleRouteChange);
+            
+            // Handle initial route
+            handleRouteChange();
+        }
+
+        function handleRouteChange() {
+            const hash = window.location.hash.slice(1) || 'home';
+            navigateToRoute(hash);
+        }
+
+        function navigateToRoute(route) {
+            if (!currentUser && route !== 'home') {
+                route = 'home'; // Redirect to home if not authenticated
+            }
+            
+            currentRoute = route;
+            updateNavigation();
+            showRoute(route);
+        }
+
+        function showRoute(route) {
+            // Hide all route content first
+            document.querySelectorAll('.route-content').forEach(el => {
+                el.style.display = 'none';
+            });
+
+            // Show the selected route
+            switch(route) {
+                case 'home':
+                    document.getElementById('home-content').style.display = 'block';
+                    break;
+                case 'directory':
+                    document.getElementById('directory-content').style.display = 'block';
+                    loadAllUsers();
+                    break;
+                case 'profile':
+                    document.getElementById('profile-content').style.display = 'block';
+                    showUserProfile();
+                    break;
+                default:
+                    document.getElementById('home-content').style.display = 'block';
+            }
+        }
+
+        function updateNavigation() {
+            // Update desktop navigation
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.classList.remove('active');
+            });
+            document.querySelectorAll('.mobile-nav-item').forEach(item => {
+                item.classList.remove('active');
+            });
+
+            // Add active class to current route
+            const activeDesktopLink = document.querySelector(`[data-route="${currentRoute}"]`);
+            const activeMobileLink = document.querySelector(`[data-mobile-route="${currentRoute}"]`);
+            
+            if (activeDesktopLink) activeDesktopLink.classList.add('active');
+            if (activeMobileLink) activeMobileLink.classList.add('active');
+        }
+
+        function initializeApp() {
+            showLoadingScreen();
+            
+            // Listen for auth state changes
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    loadUserProfile(user.uid).then(() => {
+                        showHomePage();
+                        loadPosts();
+                        loadUsers();
+                        // Navigate to the current route after authentication
+                        navigateToRoute(currentRoute);
+                    });
+                } else {
+                    currentUser = null;
+                    showAuthPage();
+                }
+                hideLoadingScreen();
+            });
+        }
+
+        // Authentication functions
+        async function signUp() {
+            const email = document.getElementById('signup-email').value;
+            const password = document.getElementById('signup-password').value;
+            const username = document.getElementById('signup-username').value;
+
+            if (!email || !password || !username) {
+                showError('Please fill in all fields');
+                return;
+            }
+
+            try {
+                showLoading('signup-btn', 'Creating Account...');
+                const result = await createUserWithEmailAndPassword(auth, email, password);
+                
+                // Create user profile
+                const userData = {
+                    id: result.user.uid,
+                    username: username,
+                    email: email,
+                    bio: "",
+                    createdAt: new Date().toISOString()
+                };
+                
+                await set(ref(database, `users/${result.user.uid}`), userData);
+                currentUser = userData;
+                showSuccess('Account created successfully!');
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                hideLoading('signup-btn', 'Create Account');
+            }
+        }
+
+        async function signIn() {
+            const email = document.getElementById('signin-email').value;
+            const password = document.getElementById('signin-password').value;
+
+            if (!email || !password) {
+                showError('Please fill in all fields');
+                return;
+            }
+
+            try {
+                showLoading('signin-btn', 'Signing In...');
+                await signInWithEmailAndPassword(auth, email, password);
+                showSuccess('Welcome back!');
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                hideLoading('signin-btn', 'Sign In');
+            }
+        }
+
+        async function logout() {
+            try {
+                await signOut(auth);
+                posts = [];
+                users = [];
+                showSuccess('Logged out successfully');
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        async function loadUserProfile(uid) {
+            try {
+                const userRef = ref(database, `users/${uid}`);
+                const snapshot = await get(userRef);
+                if (snapshot.exists()) {
+                    currentUser = snapshot.val();
+                }
+            } catch (error) {
+                console.error('Error loading user profile:', error);
+            }
+        }
+
+        // Post functions
+        async function createPost() {
+            const content = document.getElementById('post-content').value.trim();
+            
+            if (!content) {
+                showError('Please enter some content for your post');
+                return;
+            }
+
+            if (!currentUser) {
+                showError('You must be logged in to create a post');
+                return;
+            }
+
+            try {
+                showLoading('post-btn', 'Posting...');
+                
+                const postsRef = ref(database, 'posts');
+                const newPostRef = push(postsRef);
+                
+                const postData = {
+                    id: newPostRef.key,
+                    content: content,
+                    userId: currentUser.id,
+                    username: currentUser.username,
+                    timestamp: new Date().toISOString(),
+                    likes: [],
+                    comments: []
+                };
+                
+                await set(newPostRef, postData);
+                document.getElementById('post-content').value = '';
+                showSuccess('Post created successfully!');
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                hideLoading('post-btn', 'Post');
+            }
+        }
+
+        function loadPosts() {
+            const postsRef = ref(database, 'posts');
+            onValue(postsRef, (snapshot) => {
+                if (snapshot.exists()) {
+                    const postsData = snapshot.val();
+                    posts = Object.keys(postsData).map(key => ({
+                        id: key,
+                        ...postsData[key]
+                    }));
+                    
+                    // Sort by timestamp (newest first)
+                    posts.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+                } else {
+                    posts = [];
+                }
+                renderPosts();
+            });
+        }
+
+        function loadUsers() {
+            const usersRef = ref(database, 'users');
+            onValue(usersRef, (snapshot) => {
+                if (snapshot.exists()) {
+                    const usersData = snapshot.val();
+                    users = Object.keys(usersData).map(key => ({
+                        id: key,
+                        ...usersData[key]
+                    })).filter(user => user.id !== currentUser?.id);
+                } else {
+                    users = [];
+                }
+                renderUserDirectory();
+            });
+        }
+
+        function loadAllUsers() {
+            renderAllUsers();
+        }
+
+        function showUserProfile() {
+            renderFullProfile();
+        }
+
+        async function toggleLike(postId) {
+            if (!currentUser) return;
+
+            try {
+                const post = posts.find(p => p.id === postId);
+                if (!post) return;
+
+                const likes = post.likes || [];
+                const isLiked = likes.includes(currentUser.id);
+                
+                const updatedLikes = isLiked 
+                    ? likes.filter(id => id !== currentUser.id)
+                    : [...likes, currentUser.id];
+                
+                const postRef = ref(database, `posts/${postId}/likes`);
+                await set(postRef, updatedLikes);
+            } catch (error) {
+                showError('Error updating like');
+            }
+        }
+
+        // UI functions
+        function showLoadingScreen() {
+            document.getElementById('loading-screen').style.display = 'flex';
+        }
+
+        function hideLoadingScreen() {
+            document.getElementById('loading-screen').style.display = 'none';
+        }
+
+        function showAuthPage() {
+            document.getElementById('auth-page').style.display = 'block';
+            document.getElementById('home-page').style.display = 'none';
+        }
+
+        function showHomePage() {
+            document.getElementById('auth-page').style.display = 'none';
+            document.getElementById('home-page').style.display = 'block';
+            updateUserProfile();
+        }
+
+        function toggleAuthMode() {
+            const isSignUp = document.getElementById('signup-form').style.display !== 'none';
+            
+            if (isSignUp) {
+                document.getElementById('signup-form').style.display = 'none';
+                document.getElementById('signin-form').style.display = 'block';
+                document.getElementById('auth-title').textContent = 'Welcome Back';
+                document.getElementById('auth-toggle').innerHTML = 'Don\'t have an account? <a href="#" onclick="toggleAuthMode()">Sign up</a>';
+            } else {
+                document.getElementById('signup-form').style.display = 'block';
+                document.getElementById('signin-form').style.display = 'none';
+                document.getElementById('auth-title').textContent = 'Create Account';
+                document.getElementById('auth-toggle').innerHTML = 'Already have an account? <a href="#" onclick="toggleAuthMode()">Sign in</a>';
+            }
+        }
+
+        function updateUserProfile() {
+            if (!currentUser) return;
+            
+            document.getElementById('profile-username').textContent = currentUser.username;
+            document.getElementById('profile-bio').textContent = currentUser.bio || 'Community enthusiast and tech lover';
+            document.getElementById('profile-posts-count').textContent = posts.filter(p => p.userId === currentUser.id).length;
+        }
+
+        function renderPosts() {
+            const container = document.getElementById('posts-container');
+            
+            if (posts.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">💬</div>
+                        <h3>No posts yet</h3>
+                        <p>Be the first to share something with the community!</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = posts.map(post => {
+                const isLiked = currentUser && post.likes?.includes(currentUser.id);
+                const likeCount = post.likes?.length || 0;
+                const timeAgo = formatTimeAgo(post.timestamp);
+                const profileGradient = getProfileGradient(post.username);
+
+                return `
+                    <div class="post-card">
+                        <div class="post-header">
+                            <div class="post-author">
+                                <div class="profile-avatar ${profileGradient}">
+                                    👤
+                                </div>
+                                <div class="author-info">
+                                    <h4>${post.username}</h4>
+                                    <span class="post-time">${timeAgo}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="post-content">
+                            <p>${post.content}</p>
+                        </div>
+                        <div class="post-actions">
+                            <button class="action-btn ${isLiked ? 'liked' : ''}" onclick="toggleLike('${post.id}')">
+                                <span class="heart-icon">${isLiked ? '❤️' : '🤍'}</span>
+                                <span>${likeCount}</span>
+                            </button>
+                            <button class="action-btn">
+                                <span>💬</span>
+                                <span>${post.comments?.length || 0}</span>
+                            </button>
+                            <button class="action-btn">
+                                <span>🔗</span>
+                                <span>Share</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderUserDirectory() {
+            const container = document.getElementById('user-directory');
+            const displayUsers = users.slice(0, 3); // Show only first 3
+            
+            if (displayUsers.length === 0) {
+                container.innerHTML = '<p class="text-muted">No other members yet.</p>';
+                return;
+            }
+
+            container.innerHTML = displayUsers.map(user => {
+                const profileGradient = getProfileGradient(user.username);
+                const randomStatus = getRandomStatus();
+
+                return `
+                    <div class="user-item">
+                        <div class="profile-avatar small ${profileGradient}">👤</div>
+                        <div class="user-info">
+                            <h5>${user.username}</h5>
+                            <span class="user-status">${randomStatus}</span>
+                        </div>
+                        <button class="connect-btn">Connect</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderAllUsers() {
+            const container = document.getElementById('all-users-container');
+            
+            if (users.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">👥</div>
+                        <h3>No community members yet</h3>
+                        <p>You're one of the first to join TheKeloConnect!</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = users.map(user => {
+                const profileGradient = getProfileGradient(user.username);
+                const randomStatus = getRandomStatus();
+                const userPosts = posts.filter(p => p.userId === user.id).length;
+
+                return `
+                    <div class="user-card">
+                        <div class="user-card-header">
+                            <div class="profile-avatar ${profileGradient}">👤</div>
+                            <div class="user-card-info">
+                                <h4>${user.username}</h4>
+                                <p class="user-bio">${user.bio || 'Community member'}</p>
+                                <span class="user-status">${randomStatus}</span>
+                            </div>
+                        </div>
+                        <div class="user-stats">
+                            <div class="stat">
+                                <div class="stat-number">${userPosts}</div>
+                                <div class="stat-label">Posts</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-number">156</div>
+                                <div class="stat-label">Connections</div>
+                            </div>
+                        </div>
+                        <div class="user-actions">
+                            <button class="btn btn-primary">Connect</button>
+                            <button class="btn-secondary">Message</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderFullProfile() {
+            if (!currentUser) return;
+            
+            const userPosts = posts.filter(p => p.userId === currentUser.id);
+            const profileContainer = document.getElementById('profile-details');
+            
+            profileContainer.innerHTML = `
+                <div class="profile-header">
+                    <div class="profile-avatar large gradient-blue-purple">👤</div>
+                    <div class="profile-info">
+                        <h2>${currentUser.username}</h2>
+                        <p class="profile-email">${currentUser.email}</p>
+                        <p class="profile-bio">${currentUser.bio || 'Community enthusiast and tech lover'}</p>
+                        <div class="profile-stats">
+                            <div class="stat">
+                                <div class="stat-number">${userPosts.length}</div>
+                                <div class="stat-label">Posts</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-number">156</div>
+                                <div class="stat-label">Connections</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-number">${userPosts.reduce((sum, post) => sum + (post.likes?.length || 0), 0)}</div>
+                                <div class="stat-label">Likes</div>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" onclick="showEditProfile()">Edit Profile</button>
+                    </div>
+                </div>
+                <div class="profile-posts">
+                    <h3>My Posts (${userPosts.length})</h3>
+                    ${userPosts.length === 0 ? 
+                        '<div class="empty-state"><p>You haven\'t posted anything yet. Share your first post!</p></div>' :
+                        userPosts.map(post => {
+                            const timeAgo = formatTimeAgo(post.timestamp);
+                            const likeCount = post.likes?.length || 0;
+                            return `
+                                <div class="profile-post">
+                                    <div class="post-meta">
+                                        <span class="post-time">${timeAgo}</span>
+                                        <span class="post-likes">${likeCount} likes</span>
+                                    </div>
+                                    <div class="post-content">
+                                        <p>${post.content}</p>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')
+                    }
+                </div>
+            `;
+        }
+
+        function showEditProfile() {
+            // For now, just show an alert - you could implement a modal here
+            const newBio = prompt('Enter your bio:', currentUser.bio || '');
+            if (newBio !== null) {
+                updateUserProfile({ bio: newBio });
+            }
+        }
+
+        async function updateUserProfile(updates) {
+            if (!currentUser) return;
+            
+            try {
+                const updatedUser = { ...currentUser, ...updates };
+                await set(ref(database, `users/${currentUser.id}`), updatedUser);
+                currentUser = updatedUser;
+                showSuccess('Profile updated successfully!');
+                renderFullProfile();
+            } catch (error) {
+                showError('Error updating profile');
+            }
+        }
+
+        // Utility functions
+        function formatTimeAgo(timestamp) {
+            const now = new Date();
+            const postTime = new Date(timestamp);
+            const diffInMinutes = Math.floor((now.getTime() - postTime.getTime()) / (1000 * 60));
+            
+            if (diffInMinutes < 60) {
+                return `${diffInMinutes}m ago`;
+            } else if (diffInMinutes < 1440) {
+                return `${Math.floor(diffInMinutes / 60)}h ago`;
+            } else {
+                return `${Math.floor(diffInMinutes / 1440)}d ago`;
+            }
+        }
+
+        function getProfileGradient(username) {
+            const gradients = [
+                'gradient-blue-purple',
+                'gradient-green-teal', 
+                'gradient-pink-red',
+                'gradient-yellow-orange',
+                'gradient-purple-pink',
+                'gradient-indigo-blue'
+            ];
+            
+            const index = username.length % gradients.length;
+            return gradients[index];
+        }
+
+        function getRandomStatus() {
+            const statuses = ["Online now", "Active 5m ago", "Active 1h ago", "Active 2h ago"];
+            return statuses[Math.floor(Math.random() * statuses.length)];
+        }
+
+        function showLoading(buttonId, text) {
+            const btn = document.getElementById(buttonId);
+            btn.disabled = true;
+            btn.textContent = text;
+        }
+
+        function hideLoading(buttonId, text) {
+            const btn = document.getElementById(buttonId);
+            btn.disabled = false;
+            btn.textContent = text;
+        }
+
+        function showError(message) {
+            showNotification(message, 'error');
+        }
+
+        function showSuccess(message) {
+            showNotification(message, 'success');
+        }
+
+        function showNotification(message, type) {
+            const notification = document.createElement('div');
+            notification.className = `notification ${type}`;
+            notification.textContent = message;
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.classList.add('show');
+            }, 100);
+            
+            setTimeout(() => {
+                notification.classList.remove('show');
+                setTimeout(() => {
+                    document.body.removeChild(notification);
+                }, 300);
+            }, 3000);
+        }
+
+        function scrollToCreatePost() {
+            if (currentRoute !== 'home') {
+                window.location.hash = 'home';
+                setTimeout(() => {
+                    document.getElementById('post-content').focus();
+                }, 100);
+            } else {
+                document.getElementById('post-content').focus();
+            }
+        }
+
+        // Make functions globally accessible
+        window.signUp = signUp;
+        window.signIn = signIn;
+        window.logout = logout;
+        window.createPost = createPost;
+        window.toggleLike = toggleLike;
+        window.toggleAuthMode = toggleAuthMode;
+        window.scrollToCreatePost = scrollToCreatePost;
+        window.showEditProfile = showEditProfile;
+    </script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f9fafb;
+            color: #111827;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        /* Loading Screen */
+        #loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #f9fafb;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+
+        .loading-logo {
+            width: 4rem;
+            height: 4rem;
+            background: linear-gradient(135deg, #3b82f6, #10b981);
+            border-radius: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            color: white;
+            margin-bottom: 1rem;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        /* Auth Page */
+        #auth-page {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #dbeafe, #dcfce7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+
+        .auth-container {
+            background: white;
+            border-radius: 1rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 28rem;
+            padding: 2rem;
+        }
+
+        .auth-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .auth-logo {
+            width: 4rem;
+            height: 4rem;
+            background: linear-gradient(135deg, #3b82f6, #10b981);
+            border-radius: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            color: white;
+            margin: 0 auto 1rem;
+        }
+
+        .auth-header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 0.5rem;
+        }
+
+        .auth-header p {
+            color: #6b7280;
+        }
+
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        .form-group label {
+            display: block;
+            font-weight: 500;
+            color: #111827;
+            margin-bottom: 0.5rem;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid #d1d5db;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            transition: all 0.2s;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+
+        .btn {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: none;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background-color: #3b82f6;
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #2563eb;
+        }
+
+        .btn-success {
+            background-color: #10b981;
+            color: white;
+        }
+
+        .btn-success:hover:not(:disabled) {
+            background-color: #059669;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .auth-toggle {
+            text-align: center;
+            margin-top: 1.5rem;
+            color: #6b7280;
+        }
+
+        .auth-toggle a {
+            color: #3b82f6;
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .auth-toggle a:hover {
+            text-decoration: underline;
+        }
+
+        /* Home Page */
+        #home-page {
+            display: none;
+        }
+
+        .header {
+            background: white;
+            border-bottom: 1px solid #e5e7eb;
+            padding: 1rem 0;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .header-logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .header-logo-icon {
+            width: 2.5rem;
+            height: 2.5rem;
+            background: linear-gradient(135deg, #3b82f6, #10b981);
+            border-radius: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 1.25rem;
+        }
+
+        .header-logo h1 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #111827;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: #6b7280;
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.2s;
+        }
+
+        .nav-link:hover {
+            color: #3b82f6;
+        }
+
+        .nav-link.active {
+            color: #111827;
+        }
+
+        .logout-btn {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: none;
+            border: none;
+            color: #6b7280;
+            cursor: pointer;
+            font-weight: 500;
+            transition: color 0.2s;
+        }
+
+        .logout-btn:hover {
+            color: #ef4444;
+        }
+
+        .main-content {
+            padding: 2rem 0;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 1fr 20rem;
+            gap: 2rem;
+        }
+
+        /* Create Post */
+        .create-post {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .create-post-header {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .profile-avatar {
+            width: 3rem;
+            height: 3rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 1.5rem;
+        }
+
+        .profile-avatar.small {
+            width: 2.5rem;
+            height: 2.5rem;
+            font-size: 1.25rem;
+        }
+
+        .gradient-blue-purple { background: linear-gradient(135deg, #3b82f6, #8b5cf6); }
+        .gradient-green-teal { background: linear-gradient(135deg, #10b981, #06b6d4); }
+        .gradient-pink-red { background: linear-gradient(135deg, #ec4899, #ef4444); }
+        .gradient-yellow-orange { background: linear-gradient(135deg, #f59e0b, #f97316); }
+        .gradient-purple-pink { background: linear-gradient(135deg, #8b5cf6, #ec4899); }
+        .gradient-indigo-blue { background: linear-gradient(135deg, #6366f1, #3b82f6); }
+
+        .post-input {
+            flex: 1;
+        }
+
+        .post-input textarea {
+            width: 100%;
+            padding: 1rem;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            resize: none;
+            font-family: inherit;
+            font-size: 1rem;
+            min-height: 6rem;
+        }
+
+        .post-input textarea:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+
+        .post-actions {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 1rem;
+        }
+
+        .post-options {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .option-btn {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: none;
+            border: none;
+            color: #6b7280;
+            cursor: pointer;
+            font-size: 0.875rem;
+            transition: color 0.2s;
+        }
+
+        .option-btn:hover {
+            color: #3b82f6;
+        }
+
+        /* Posts */
+        .posts-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .post-card {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .post-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 1rem;
+        }
+
+        .post-author {
+            display: flex;
+            gap: 0.75rem;
+        }
+
+        .author-info h4 {
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 0.25rem;
+        }
+
+        .post-time {
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        .post-content {
+            margin-bottom: 1rem;
+        }
+
+        .post-content p {
+            color: #374151;
+            line-height: 1.6;
+        }
+
+        .post-actions {
+            display: flex;
+            gap: 1.5rem;
+            padding-top: 1rem;
+            border-top: 1px solid #f3f4f6;
+        }
+
+        .action-btn {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: none;
+            border: none;
+            color: #6b7280;
+            cursor: pointer;
+            font-size: 0.875rem;
+            transition: color 0.2s;
+        }
+
+        .action-btn:hover {
+            color: #3b82f6;
+        }
+
+        .action-btn.liked {
+            color: #ef4444;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .sidebar-section {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .sidebar-section h3 {
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 1rem;
+        }
+
+        .profile-section {
+            text-align: center;
+        }
+
+        .profile-section .profile-avatar {
+            width: 5rem;
+            height: 5rem;
+            margin: 0 auto 1rem;
+            font-size: 2.5rem;
+        }
+
+        .profile-username {
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 0.5rem;
+        }
+
+        .profile-bio {
+            color: #6b7280;
+            font-size: 0.875rem;
+            margin-bottom: 1rem;
+        }
+
+        .profile-stats {
+            display: flex;
+            justify-content: center;
+            gap: 2rem;
+            margin-bottom: 1rem;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-number {
+            font-weight: 600;
+            color: #111827;
+        }
+
+        .stat-label {
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        .edit-profile-btn {
+            width: 100%;
+            padding: 0.5rem 1rem;
+            background: #f3f4f6;
+            border: none;
+            border-radius: 0.5rem;
+            color: #111827;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .edit-profile-btn:hover {
+            background: #e5e7eb;
+        }
+
+        /* User Directory */
+        .user-directory {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .user-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .user-info {
+            flex: 1;
+        }
+
+        .user-info h5 {
+            font-weight: 500;
+            color: #111827;
+            font-size: 0.875rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .user-status {
+            color: #6b7280;
+            font-size: 0.75rem;
+        }
+
+        .connect-btn {
+            background: none;
+            border: none;
+            color: #3b82f6;
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .connect-btn:hover {
+            text-decoration: underline;
+        }
+
+        .view-all-btn {
+            background: none;
+            border: none;
+            color: #3b82f6;
+            font-size: 0.875rem;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .view-all-btn:hover {
+            text-decoration: underline;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 3rem 1rem;
+            color: #6b7280;
+        }
+
+        .empty-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .empty-state h3 {
+            font-size: 1.125rem;
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 0.5rem;
+        }
+
+        /* Notifications */
+        .notification {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            padding: 1rem 1.5rem;
+            border-radius: 0.5rem;
+            color: white;
+            font-weight: 500;
+            z-index: 1000;
+            transform: translateX(100%);
+            transition: transform 0.3s ease;
+        }
+
+        .notification.show {
+            transform: translateX(0);
+        }
+
+        .notification.success {
+            background-color: #10b981;
+        }
+
+        .notification.error {
+            background-color: #ef4444;
+        }
+
+        .text-muted {
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        /* Page Header */
+        .page-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .page-header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 0.5rem;
+        }
+
+        .page-header p {
+            color: #6b7280;
+            font-size: 1.125rem;
+        }
+
+        /* Users Grid */
+        .users-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .user-card {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .user-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+
+        .user-card-header {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .user-card-info h4 {
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 0.25rem;
+        }
+
+        .user-bio {
+            color: #6b7280;
+            font-size: 0.875rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .user-stats {
+            display: flex;
+            gap: 2rem;
+            margin-bottom: 1rem;
+            padding: 1rem 0;
+            border-top: 1px solid #f3f4f6;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .user-actions {
+            display: flex;
+            gap: 0.75rem;
+        }
+
+        .btn-secondary {
+            padding: 0.5rem 1rem;
+            background: #f3f4f6;
+            border: none;
+            border-radius: 0.5rem;
+            color: #374151;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .btn-secondary:hover {
+            background: #e5e7eb;
+        }
+
+        /* Profile Page */
+        .profile-container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .profile-header {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+        }
+
+        .profile-avatar.large {
+            width: 6rem;
+            height: 6rem;
+            font-size: 3rem;
+        }
+
+        .profile-info h2 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 0.25rem;
+        }
+
+        .profile-email {
+            color: #6b7280;
+            font-size: 0.875rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .profile-bio {
+            color: #374151;
+            margin-bottom: 1rem;
+        }
+
+        .profile-stats {
+            display: flex;
+            gap: 2rem;
+            margin-bottom: 1rem;
+        }
+
+        .profile-posts {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 2rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .profile-posts h3 {
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 1.5rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .profile-post {
+            padding: 1rem 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .profile-post:last-child {
+            border-bottom: none;
+        }
+
+        .post-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .post-time {
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        .post-likes {
+            color: #ef4444;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+
+        /* Route Content */
+        .route-content {
+            width: 100%;
+        }
+
+        /* Mobile Navigation */
+        .mobile-nav {
+            display: none;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: white;
+            border-top: 1px solid #e5e7eb;
+            padding: 0.5rem;
+            z-index: 100;
+        }
+
+        .mobile-nav-items {
+            display: flex;
+            justify-content: space-around;
+        }
+
+        .mobile-nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.25rem;
+            background: none;
+            border: none;
+            color: #6b7280;
+            cursor: pointer;
+            font-size: 0.75rem;
+            transition: color 0.2s;
+        }
+
+        .mobile-nav-item.active {
+            color: #3b82f6;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 1024px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+            
+            .sidebar {
+                order: -1;
+            }
+
+            .users-grid {
+                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            }
+
+            .profile-header {
+                flex-direction: column;
+                text-align: center;
+                gap: 1rem;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .nav-links {
+                display: none;
+            }
+            
+            .mobile-nav {
+                display: block;
+            }
+            
+            .main-content {
+                padding-bottom: 5rem;
+            }
+            
+            .layout {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+            
+            .container {
+                padding: 0 0.5rem;
+            }
+
+            .page-header h1 {
+                font-size: 1.5rem;
+            }
+
+            .users-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .user-stats {
+                gap: 1rem;
+            }
+
+            .profile-stats {
+                gap: 1rem;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .auth-container {
+                padding: 1.5rem;
+            }
+            
+            .header-content {
+                padding: 0 1rem;
+            }
+            
+            .create-post,
+            .post-card,
+            .sidebar-section,
+            .user-card,
+            .profile-header,
+            .profile-posts {
+                padding: 1rem;
+            }
+
+            .user-actions {
+                flex-direction: column;
+            }
+
+            .profile-header {
+                padding: 1.5rem 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Loading Screen -->
+    <div id="loading-screen">
+        <div class="loading-logo">👥</div>
+        <h1>TheKeloConnect</h1>
+        <p>Loading...</p>
+    </div>
+
+    <!-- Authentication Page -->
+    <div id="auth-page">
+        <div class="auth-container">
+            <div class="auth-header">
+                <div class="auth-logo">👥</div>
+                <h1>TheKeloConnect</h1>
+                <p>Connect with your community</p>
+            </div>
+
+            <div>
+                <h2 id="auth-title">Create Account</h2>
+                
+                <!-- Sign Up Form -->
+                <form id="signup-form" onsubmit="event.preventDefault(); signUp();">
+                    <div class="form-group">
+                        <label for="signup-username">Username</label>
+                        <input type="text" id="signup-username" placeholder="Choose a username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="signup-email">Email</label>
+                        <input type="email" id="signup-email" placeholder="Enter your email" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="signup-password">Password</label>
+                        <input type="password" id="signup-password" placeholder="Create a password" required>
+                    </div>
+                    <button type="submit" id="signup-btn" class="btn btn-success">Create Account</button>
+                </form>
+
+                <!-- Sign In Form -->
+                <form id="signin-form" style="display: none;" onsubmit="event.preventDefault(); signIn();">
+                    <div class="form-group">
+                        <label for="signin-email">Email</label>
+                        <input type="email" id="signin-email" placeholder="Enter your email" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="signin-password">Password</label>
+                        <input type="password" id="signin-password" placeholder="Enter your password" required>
+                    </div>
+                    <button type="submit" id="signin-btn" class="btn btn-primary">Sign In</button>
+                </form>
+
+                <div id="auth-toggle" class="auth-toggle">
+                    Already have an account? <a href="#" onclick="toggleAuthMode()">Sign in</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Home Page -->
+    <div id="home-page">
+        <!-- Header -->
+        <header class="header">
+            <div class="container">
+                <div class="header-content">
+                    <div class="header-logo">
+                        <div class="header-logo-icon">👥</div>
+                        <h1>TheKeloConnect</h1>
+                    </div>
+                    
+                    <nav class="nav-links">
+                        <a href="#home" class="nav-link active" data-route="home">
+                            <span>🏠</span>
+                            <span>Home</span>
+                        </a>
+                        <a href="#directory" class="nav-link" data-route="directory">
+                            <span>👥</span>
+                            <span>Directory</span>
+                        </a>
+                        <a href="#profile" class="nav-link" data-route="profile">
+                            <span>👤</span>
+                            <span>Profile</span>
+                        </a>
+                    </nav>
+
+                    <button class="logout-btn" onclick="logout()">
+                        <span>🚪</span>
+                        <span>Logout</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <div class="container">
+                <!-- Home Page Content -->
+                <div id="home-content" class="route-content">
+                    <div class="layout">
+                        <!-- Posts Feed -->
+                        <div class="feed">
+                            <!-- Create Post -->
+                            <div class="create-post">
+                                <div class="create-post-header">
+                                    <div class="profile-avatar gradient-blue-purple">👤</div>
+                                    <div class="post-input">
+                                        <textarea id="post-content" placeholder="What's on your mind?"></textarea>
+                                    </div>
+                                </div>
+                                <div class="post-actions">
+                                    <div class="post-options">
+                                        <button class="option-btn">
+                                            <span>📷</span>
+                                            <span>Photo</span>
+                                        </button>
+                                        <button class="option-btn">
+                                            <span>😊</span>
+                                            <span>Emoji</span>
+                                        </button>
+                                    </div>
+                                    <button id="post-btn" class="btn btn-primary" onclick="createPost()">Post</button>
+                                </div>
+                            </div>
+
+                            <!-- Posts Container -->
+                            <div id="posts-container" class="posts-container">
+                                <!-- Posts will be rendered here -->
+                            </div>
+                        </div>
+
+                        <!-- Sidebar -->
+                        <aside class="sidebar">
+                            <!-- User Profile -->
+                            <div class="sidebar-section profile-section">
+                                <div class="profile-avatar gradient-blue-purple">👤</div>
+                                <h3 id="profile-username">Username</h3>
+                                <p id="profile-bio" class="profile-bio">Community enthusiast and tech lover</p>
+                                
+                                <div class="profile-stats">
+                                    <div class="stat">
+                                        <div id="profile-posts-count" class="stat-number">0</div>
+                                        <div class="stat-label">Posts</div>
+                                    </div>
+                                    <div class="stat">
+                                        <div class="stat-number">156</div>
+                                        <div class="stat-label">Connections</div>
+                                    </div>
+                                </div>
+                                
+                                <button class="edit-profile-btn">Edit Profile</button>
+                            </div>
+
+                            <!-- User Directory -->
+                            <div class="sidebar-section">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                                    <h3>Community Members</h3>
+                                    <a href="#directory" class="view-all-btn">View All</a>
+                                </div>
+                                <div id="user-directory" class="user-directory">
+                                    <!-- Users will be rendered here -->
+                                </div>
+                            </div>
+                        </aside>
+                    </div>
+                </div>
+
+                <!-- Directory Page Content -->
+                <div id="directory-content" class="route-content" style="display: none;">
+                    <div class="page-header">
+                        <h1>Community Directory</h1>
+                        <p>Connect with all members of TheKeloConnect community</p>
+                    </div>
+                    <div id="all-users-container" class="users-grid">
+                        <!-- All users will be rendered here -->
+                    </div>
+                </div>
+
+                <!-- Profile Page Content -->
+                <div id="profile-content" class="route-content" style="display: none;">
+                    <div class="page-header">
+                        <h1>My Profile</h1>
+                        <p>Manage your profile and view your activity</p>
+                    </div>
+                    <div id="profile-details" class="profile-container">
+                        <!-- Profile details will be rendered here -->
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Mobile Navigation -->
+        <nav class="mobile-nav">
+            <div class="mobile-nav-items">
+                <a href="#home" class="mobile-nav-item active" data-mobile-route="home">
+                    <span style="font-size: 1.5rem;">🏠</span>
+                    <span>Home</span>
+                </a>
+                <a href="#directory" class="mobile-nav-item" data-mobile-route="directory">
+                    <span style="font-size: 1.5rem;">👥</span>
+                    <span>Directory</span>
+                </a>
+                <button class="mobile-nav-item" onclick="scrollToCreatePost()">
+                    <span style="font-size: 1.5rem;">➕</span>
+                    <span>Post</span>
+                </button>
+                <a href="#profile" class="mobile-nav-item" data-mobile-route="profile">
+                    <span style="font-size: 1.5rem;">👤</span>
+                    <span>Profile</span>
+                </a>
+            </div>
+        </nav>
+    </div>
+</body>
+</html>
